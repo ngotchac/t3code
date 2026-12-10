@@ -25,6 +25,8 @@ import { useProject, useQuietThreadShell } from "../state/entities";
 import { useEnvironmentScope } from "../state/session";
 import { useKnownTerminalSessions, useTerminalDrawerSessions } from "../state/terminalSessions";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+import { HERDR_LAYOUT, herdrTerminalEnv } from "./herdr/HerdrTabs";
+import { closingTerminalIds } from "./terminal/closingTerminals";
 import { useThreadTerminalActions } from "./terminal/useThreadTerminalActions";
 import { resolveTerminalWorktreePath } from "./ChatView.logic";
 
@@ -344,6 +346,8 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
       runtimeEnv: projectScriptRuntimeEnv({
         project: { cwd: project.workspaceRoot },
         worktreePath: terminalWorktreePath,
+        // Same as at launch, so a session the server lost (T3 restarted) reattaches to Herdr.
+        extraEnv: herdrTerminalEnv(terminalId, serverThread?.title),
       }),
     });
   }
@@ -395,6 +399,8 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
 /**
  * Panel terminals behind another tab have no viewport to see their session end,
  * so this drops the ones the server stops listing, as the drawer's reconcile does.
+ * In the Herdr layout it also adds a tab for each running terminal another client opened
+ * (the phone, another window): with no drawer, the tabs are the only place to see them.
  */
 export function RightPanelTerminalReconciler({ threadRef }: { threadRef: ScopedThreadRef }) {
   const metadata = useTerminalDrawerSessions(threadRef.environmentId, threadRef.threadId);
@@ -406,6 +412,15 @@ export function RightPanelTerminalReconciler({ threadRef }: { threadRef: ScopedT
       threadRef,
       metadata.sessions.map((session) => session.target.terminalId),
       metadata.snapshotId,
+    );
+    if (!HERDR_LAYOUT) return;
+    const closing = new Set(closingTerminalIds(threadRef));
+    useRightPanelStore.getState().adoptTerminals(
+      threadRef,
+      metadata.sessions
+        .filter((session) => session.state.summary?.status === "running")
+        .map((session) => session.target.terminalId)
+        .filter((terminalId) => !closing.has(terminalId)),
     );
   }, [metadata, threadRef]);
 

@@ -447,7 +447,9 @@ import { ThreadVisitWatermark } from "./chat/ThreadVisitWatermark";
 import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
 import { RightPanelTerminalReconciler } from "./PersistentThreadTerminals";
 import { ChatRightPanel } from "./chat/ChatRightPanel";
-import type { RightPanelTabsHandle } from "./RightPanelTabs";
+import { type RightPanelTabsHandle, surfaceTitle } from "./RightPanelTabs";
+import { cycledTab, HERDR_LAYOUT, HerdrTabBar, useHerdrTabKeys } from "./herdr/HerdrTabs";
+import { herdrTitleKey, useHerdrTerminalLabels } from "./herdr/terminalLabel";
 import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
 import { branchMismatchBannerItem, extensionStatusBannerItem } from "./chat/ThreadActivityBanners";
 import { ThreadNow, ThreadSyncStatus } from "./chat/ThreadNow";
@@ -1240,12 +1242,20 @@ export default function ChatView(props: ChatViewProps) {
   const activeServerOrderedTerminalIds = activeThreadKnownSessions.map(
     (session) => session.target.terminalId,
   );
+  const herdrLabels = useHerdrTerminalLabels((state) => state.byKey);
   const activeTerminalLabelsById = (() => {
     const labels = new Map<string, string>();
     for (const session of activeThreadKnownSessions) {
       labels.set(
         session.target.terminalId,
-        resolveTerminalSessionLabel(session.target.terminalId, session.state.summary, messages),
+        herdrLabels[
+          herdrTitleKey(
+            session.target.environmentId,
+            session.target.threadId,
+            session.target.terminalId,
+          )
+        ] ??
+          resolveTerminalSessionLabel(session.target.terminalId, session.state.summary, messages),
       );
     }
     return labels;
@@ -1352,7 +1362,7 @@ export default function ChatView(props: ChatViewProps) {
   const canMaximizeRightPanel = rightPanelOpen;
   // An embedded side chat has no panel; a stale maximized flag would hide its own column.
   const rightPanelMaximized =
-    !embedded && canMaximizeRightPanel && rightPanelState.maximized === true;
+    !embedded && canMaximizeRightPanel && (HERDR_LAYOUT || rightPanelState.maximized === true);
   const inlineRightPanelOwnsTitleBar = rightPanelOpen && !shouldUsePlanSidebarSheet;
   const [threadPanelPopoverHandle] = useState(PopoverCreateHandle);
   const [chatCanvasStore] = useState(createChatCanvasStore);
@@ -2787,6 +2797,12 @@ export default function ChatView(props: ChatViewProps) {
     if (activeThreadReferenceCopyTarget === null) return;
     void copyThreadReference(activeThreadReferenceCopyTarget);
   };
+  // Herdr layout: the Chat tab is the closed panel.
+  const showHerdrChat = () => {
+    if (!activeThreadRef) return;
+    useRightPanelStore.getState().close(activeThreadRef);
+    focusComposerStable();
+  };
   const pullRequestPanelTarget = activeThread
     ? threadPullRequestPanelTarget({
         projectId: activeThread.projectId,
@@ -2841,6 +2857,21 @@ export default function ChatView(props: ChatViewProps) {
     gitCwd,
     activeProjectCwd,
     onDiffPanelOpen,
+  });
+  useHerdrTabKeys({
+    enabled: HERDR_LAYOUT && !embedded && activeThreadRef !== null,
+    onNewTerminal: () => {
+      if (canOperateTerminal) addTerminalSurfaceStable();
+    },
+    onCycle: (direction) => {
+      const next = cycledTab(
+        rightPanelState.surfaces,
+        rightPanelOpen ? (rightPanelState.activeSurfaceId ?? null) : null,
+        direction,
+      );
+      if (next) activateRightPanelSurfaceStable(next);
+      else showHerdrChat();
+    },
   });
   const pullRequestSurfaceAvailable = supportsPullRequests && pullRequestPanelTarget !== null;
   const {
@@ -3912,7 +3943,7 @@ export default function ChatView(props: ChatViewProps) {
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
   const panelLayoutControls = (
     <WorkspaceTitlebarControls
-      showMaximizeControl={!shouldUsePlanSidebarSheet}
+      showMaximizeControl={!shouldUsePlanSidebarSheet && !HERDR_LAYOUT}
       rightPanelOpen={rightPanelOpen}
       animationsActive={panelAnimationsActive}
       maximized={rightPanelMaximized}
@@ -3937,7 +3968,56 @@ export default function ChatView(props: ChatViewProps) {
   } = activeThread;
   const detailsTaskList = embedded ? null : findLatestTaskList(serverProjection);
 
-  const content = (
+  const chatHeader = (
+    <header
+      ref={threadPanelPopoverAnchorRef}
+      data-chat-header
+      className={cn(
+        "relative bg-background [[data-panel-animations=true]_&]:motion-safe:transition-[padding-left] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
+        isElectron
+          ? cn(
+              "drag-region flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center px-3 sm:px-5",
+              reserveTitleBarControlInset &&
+                !inlineRightPanelOwnsTitleBar &&
+                "wco:pr-(--workspace-native-controls-inset)",
+            )
+          : "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
+        // Herdr layout: the title sits above the tab bar, on the window frame.
+        HERDR_LAYOUT && "bg-transparent",
+        COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+      )}
+    >
+      {isElectron && rightPanelControlsAtRoot ? (
+        <span
+          aria-hidden
+          className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
+        />
+      ) : null}
+      {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
+      {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
+      <ChatHeader
+        activeThreadEnvironmentId={activeThread.environmentId}
+        activeThreadId={activeThread.id}
+        isServerThread={isServerThread}
+        activeThreadTitle={activeThread.title}
+        activeThreadLinkOrigin={
+          activeThreadShell?.linkOrigin == null
+            ? null
+            : (delegatedFromEnvironment?.label ?? activeThreadShell.linkOrigin.label)
+        }
+        activeProject={activeProject ?? null}
+        parentThreadLink={headerParentThreadLink}
+        onOpenThread={onOpenRelatedThreadStable}
+        rightPanelOpen={inlineRightPanelOwnsTitleBar}
+        onNewThreadInProject={handleNewThreadInActiveProjectStable}
+        {...(activeDraftLogicalProjectKey
+          ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
+          : {})}
+        {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
+      />
+    </header>
+  );
+  const workspace = (
     <div
       ref={setWorkspaceLayoutElement}
       className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
@@ -3955,59 +4035,14 @@ export default function ChatView(props: ChatViewProps) {
         data-chat-column
         style={
           {
-            "--chat-header-height": embedded ? "0px" : "var(--workspace-topbar-height)",
+            "--chat-header-height":
+              embedded || HERDR_LAYOUT ? "0px" : "var(--workspace-topbar-height)",
           } as CSSProperties
         }
         inert={rightPanelMaximized}
         onMouseUp={preventMiddleClickPasteOutsideEditable}
       >
-        {embedded ? null : (
-          <header
-            ref={threadPanelPopoverAnchorRef}
-            data-chat-header
-            className={cn(
-              "relative bg-background [[data-panel-animations=true]_&]:motion-safe:transition-[padding-left] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
-              isElectron
-                ? cn(
-                    "drag-region flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center px-3 sm:px-5",
-                    reserveTitleBarControlInset &&
-                      !inlineRightPanelOwnsTitleBar &&
-                      "wco:pr-(--workspace-native-controls-inset)",
-                  )
-                : "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
-              COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
-            )}
-          >
-            {isElectron && rightPanelControlsAtRoot ? (
-              <span
-                aria-hidden
-                className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
-              />
-            ) : null}
-            {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
-            {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
-            <ChatHeader
-              activeThreadEnvironmentId={activeThread.environmentId}
-              activeThreadId={activeThread.id}
-              isServerThread={isServerThread}
-              activeThreadTitle={activeThread.title}
-              activeThreadLinkOrigin={
-                activeThreadShell?.linkOrigin == null
-                  ? null
-                  : (delegatedFromEnvironment?.label ?? activeThreadShell.linkOrigin.label)
-              }
-              activeProject={activeProject ?? null}
-              parentThreadLink={headerParentThreadLink}
-              onOpenThread={onOpenRelatedThreadStable}
-              rightPanelOpen={inlineRightPanelOwnsTitleBar}
-              onNewThreadInProject={handleNewThreadInActiveProjectStable}
-              {...(activeDraftLogicalProjectKey
-                ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
-                : {})}
-              {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
-            />
-          </header>
-        )}
+        {embedded || HERDR_LAYOUT ? null : chatHeader}
 
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <ThreadFindCanvas
@@ -4635,7 +4670,7 @@ export default function ChatView(props: ChatViewProps) {
           </ThreadFindCanvas>
         </div>
 
-        {embedded ? null : (
+        {embedded || HERDR_LAYOUT ? null : (
           <ChatTerminalDrawers
             activeThreadKey={activeThreadKey}
             activeTerminalOpen={Boolean(terminalUiState.terminalOpen)}
@@ -4666,14 +4701,17 @@ export default function ChatView(props: ChatViewProps) {
           keybindings={keybindings}
           getShortcutContext={getShortcutContextStable}
           maximized={rightPanelMaximized}
+          hideTabBar={HERDR_LAYOUT}
           layoutControls={
             rightPanelOpen ? (
               <div className="mr-px flex items-center gap-1">
-                <RightPanelMaximizeControl
-                  maximized={rightPanelMaximized}
-                  onToggle={toggleRightPanelMaximizedStable}
-                  shortcutLabel={rightPanelMaximizeShortcutLabel}
-                />
+                {HERDR_LAYOUT ? null : (
+                  <RightPanelMaximizeControl
+                    maximized={rightPanelMaximized}
+                    onToggle={toggleRightPanelMaximizedStable}
+                    shortcutLabel={rightPanelMaximizeShortcutLabel}
+                  />
+                )}
                 {panelToggleControls}
               </div>
             ) : null
@@ -4745,6 +4783,28 @@ export default function ChatView(props: ChatViewProps) {
       />
     </div>
   );
+  const content =
+    HERDR_LAYOUT && !embedded ? (
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-sidebar">
+        {chatHeader}
+        <HerdrTabBar
+          surfaces={rightPanelState.surfaces}
+          activeSurfaceId={rightPanelOpen ? (rightPanelState.activeSurfaceId ?? null) : null}
+          titleOf={(surface) =>
+            surfaceTitle(surface, activePreviewState.sessions, activeTerminalLabelsById, messages)
+          }
+          onShowChat={showHerdrChat}
+          onActivate={activateRightPanelSurfaceStable}
+          onClose={closeRightPanelSurfaceStable}
+          onNewTerminal={canOperateTerminal ? addTerminalSurfaceStable : null}
+        />
+        <div className="mx-2 mb-2 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border/70 bg-background shadow-xs/5">
+          {workspace}
+        </div>
+      </div>
+    ) : (
+      workspace
+    );
   return (
     <FileMetadataThreadProvider
       threadRef={activeThreadRef}

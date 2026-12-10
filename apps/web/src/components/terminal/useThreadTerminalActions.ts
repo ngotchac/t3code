@@ -1,7 +1,9 @@
 import {
   AuthTerminalOperateScope,
+  type EnvironmentId,
   AuthTerminalReadScope,
   type ScopedThreadRef,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
@@ -17,6 +19,7 @@ import { terminalEnvironment } from "../../state/terminal";
 import { useKnownTerminalSessions } from "../../state/terminalSessions";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../../terminalUiStateStore";
+import { HERDR_LAYOUT, herdrTerminalEnv } from "../herdr/HerdrTabs";
 import { closingTerminalIds, holdTerminalIdWhileClosing } from "./closingTerminals";
 import { terminalInputWriter } from "./terminalInputWriter";
 
@@ -108,7 +111,7 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
         env: projectScriptRuntimeEnv({
           project: { cwd: project.workspaceRoot },
           worktreePath: location.worktreePath,
-          ...(input.extraEnv ? { extraEnv: input.extraEnv } : {}),
+          extraEnv: { ...herdrTerminalEnv(terminalId, serverThread?.title), ...input.extraEnv },
         }),
         ...input.size,
         ...(input.stopOnSettle !== undefined ? { stopOnSettle: input.stopOnSettle } : {}),
@@ -117,12 +120,28 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
     return { terminalId, result };
   };
 
+  // t3-herdr only detaches on a hangup; detach (ctrl+\), then ask it to end the herdr terminal.
+  const endHerdrTerminal = async (
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+    terminalId: string,
+  ) => {
+    const write = (data: string) =>
+      writeTerminal({ environmentId, input: { threadId, terminalId, data } });
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 300));
+    await write("\x1c");
+    await pause();
+    await write("t3-herdr-close\r");
+    await pause();
+  };
+
   /** Ends a session and deletes its history. A failed close falls back to typing `exit`. */
   const closeTerminalSession = (terminalId: string, target = threadRef) => {
     if (!target || !readEnvironmentScope(target.environmentId, AuthTerminalOperateScope)) return;
     const environmentId = target.environmentId;
     const threadId = target.threadId;
     void holdTerminalIdWhileClosing(target, terminalId, async () => {
+      if (HERDR_LAYOUT) await endHerdrTerminal(environmentId, threadId, terminalId);
       const closeResult = await closeTerminalCommand({
         environmentId,
         input: { threadId, terminalId, deleteHistory: true },

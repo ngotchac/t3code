@@ -3,6 +3,8 @@ import { msg, plural, part } from "gt-react";
 import { ensureClientSettingsHydrated, getClientSettings } from "~/hooks/useSettings";
 import { m } from "~/i18n/messages";
 import { readLocalApi } from "~/localApi";
+import { HERDR_LAYOUT } from "~/components/herdr/HerdrTabs";
+import { herdrShellLabel } from "~/components/herdr/terminalLabel";
 
 let pendingConfirmations = 0;
 
@@ -12,8 +14,14 @@ export function isTerminalCloseConfirmPending(): boolean {
 }
 
 export async function confirmTerminalClose(
-  labels: readonly [string, ...string[]],
+  allLabels: readonly [string, ...string[]],
 ): Promise<boolean> {
+  // As Herdr: a terminal at its shell prompt closes without asking.
+  const [first, ...rest] = HERDR_LAYOUT
+    ? allLabels.filter((label) => label !== herdrShellLabel())
+    : allLabels;
+  if (first === undefined) return true;
+  const labels = [first, ...rest] as const;
   const localApi = readLocalApi();
   if (!localApi) return true;
   pendingConfirmations += 1;

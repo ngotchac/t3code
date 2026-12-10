@@ -44,7 +44,9 @@ import {
   focusActiveDrawerTerminal,
   focusActivePanelTerminal,
   focusTerminal,
+  type TerminalFocusOwner,
 } from "../../lib/terminalFocus";
+import { HERDR_LAYOUT } from "../herdr/HerdrTabs";
 import { useTerminalUiStateStore } from "../../terminalUiStateStore";
 import {
   LAST_INVOKED_SCRIPT_BY_PROJECT_KEY,
@@ -414,9 +416,30 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
   const openTerminalIfClosed = () => {
     if (!terminalUiState.terminalOpen) setTerminalOpen(true);
   };
+  // Herdr layout: no drawer. Mod+J shows the first terminal tab, or goes back to Chat from one.
+  const toggleTerminalTab = () => {
+    if (!activeThreadRef) return false;
+    const store = useRightPanelStore.getState();
+    const state = selectThreadRightPanelState(store.byThreadKey, activeThreadRef);
+    if (state.isOpen && activeRightPanelSurface?.kind === "terminal") {
+      store.close(activeThreadRef);
+      return;
+    }
+    const surface = state.surfaces.find((entry) => entry.kind === "terminal");
+    if (surface?.kind !== "terminal") {
+      if (!hasTerminalWriteAccess()) return false;
+      addTerminalSurface();
+      return;
+    }
+    store.activateSurface(activeThreadRef, surface.id);
+    focusTerminal(activeThreadRef, surface.activeTerminalId);
+  };
   // A focused right-panel terminal takes the split/new/close chords; otherwise they act on the drawer.
+  // In the Herdr layout every terminal is a panel tab, so they always act on the panel.
+  const ownerOf = (owner: TerminalFocusOwner | null) => (HERDR_LAYOUT ? "right-panel" : owner);
   const shortcuts = {
     "terminal.toggle": () => {
+      if (HERDR_LAYOUT) return toggleTerminalTab();
       if (
         !terminalUiState.terminalOpen &&
         !readEnvironmentScope(environmentId, AuthTerminalReadScope) &&
@@ -433,19 +456,22 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       if (!activeThreadRef || !terminalFocusOwner) return false;
       return cycleThreadTerminal(activeThreadRef, terminalFocusOwner, "next");
     },
-    "terminal.split": ({ terminalFocusOwner }) => {
+    "terminal.split": ({ terminalFocusOwner: focusOwner }) => {
+      const terminalFocusOwner = ownerOf(focusOwner);
       if (!hasTerminalWriteAccess()) return false;
       if (terminalFocusOwner === "right-panel") return void splitPanelTerminal();
       openTerminalIfClosed();
       splitTerminal();
     },
-    "terminal.splitVertical": ({ terminalFocusOwner }) => {
+    "terminal.splitVertical": ({ terminalFocusOwner: focusOwner }) => {
+      const terminalFocusOwner = ownerOf(focusOwner);
       if (!hasTerminalWriteAccess()) return false;
       if (terminalFocusOwner === "right-panel") return void splitPanelTerminal("vertical");
       openTerminalIfClosed();
       splitTerminal("vertical");
     },
-    "terminal.close": ({ terminalFocusOwner }) => {
+    "terminal.close": ({ terminalFocusOwner: focusOwner }) => {
+      const terminalFocusOwner = ownerOf(focusOwner);
       if (!hasTerminalWriteAccess()) return false;
       if (terminalFocusOwner === "right-panel" && activeRightPanelSurface?.kind === "terminal") {
         requestClosePanelTerminal(activeRightPanelSurface.activeTerminalId);
@@ -453,7 +479,8 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       }
       if (terminalUiState.terminalOpen) requestCloseTerminal(terminalUiState.activeTerminalId);
     },
-    "terminal.new": ({ terminalFocusOwner }) => {
+    "terminal.new": ({ terminalFocusOwner: focusOwner }) => {
+      const terminalFocusOwner = ownerOf(focusOwner);
       if (!hasTerminalWriteAccess()) return false;
       if (terminalFocusOwner === "right-panel") return void addTerminalSurface();
       openTerminalIfClosed();

@@ -56,6 +56,8 @@ import { PanelTabCloseButton } from "~/components/ui/panel-tab-close-button";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { readTextFromClipboard, writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { cn } from "~/lib/utils";
+import { HERDR_LAYOUT, HERDR_TERMINAL_BACKGROUND } from "./herdr/HerdrTabs";
+import { herdrTerminalLabel, herdrTitleKey, useHerdrTerminalLabels } from "./herdr/terminalLabel";
 import { type TerminalContextSelection } from "~/lib/terminalContext";
 import {
   GhosttyTerminalSurface,
@@ -298,6 +300,32 @@ const TERMINAL_PALETTES = {
   ].map(hexToGhosttyColor),
 };
 
+/** Herdr's terminal theme ("alacritty" in ~/.config/herdr-app/themes), used in the Herdr layout. */
+const HERDR_TERMINAL_THEME: GhosttyTheme = {
+  background: hexToGhosttyColor(HERDR_TERMINAL_BACKGROUND),
+  foreground: hexToGhosttyColor("#cccccc"),
+  cursor: hexToGhosttyColor("#cccccc"),
+  palette: [
+    "#000000",
+    "#d6181b",
+    "#6a9955",
+    "#e4d201",
+    "#569cd6",
+    "#bc3fbc",
+    "#4ec9b0",
+    "#e5e5e5",
+    "#666666",
+    "#ce9178",
+    "#b5cea8",
+    "#dcdcaa",
+    "#9cdcfe",
+    "#d670d6",
+    "#9cdcfe",
+    "#e5e5e5",
+  ].map(hexToGhosttyColor),
+  selectionBackground: "#264f78",
+};
+
 // Read visibility when WASM finishes loading, not when setup starts.
 function withLiveVisibility(
   visibleRef: { readonly current: boolean },
@@ -343,6 +371,7 @@ function terminalFontOptions(family: string, size: number): { family?: string; s
 }
 
 export function terminalThemeFromApp(mountElement?: HTMLElement | null): GhosttyTheme {
+  if (HERDR_LAYOUT) return HERDR_TERMINAL_THEME;
   const drawerSurface =
     mountElement?.closest("[data-thread-terminal-drawer]") ??
     document.querySelector("[data-thread-terminal-drawer]") ??
@@ -665,6 +694,29 @@ function TerminalSessionViewport({
     (listener: (session: TerminalSessionState) => void) =>
       appAtomRegistry.subscribe(terminalSessionAtom, listener),
   );
+  const setHerdrLabel = useHerdrTerminalLabels((state) => state.set);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the tab's Herdr label, read from this terminal's output stream
+  useEffect(() => {
+    if (!HERDR_LAYOUT) return;
+    const key = herdrTitleKey(environmentId, threadId, terminalId);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const update = () => {
+      timer = null;
+      setHerdrLabel(
+        key,
+        herdrTerminalLabel(appAtomRegistry.get(terminalSessionAtom).output.chunks),
+      );
+    };
+    update();
+    // At most a few times a second: busy output would otherwise rescan on every chunk.
+    const unsubscribe = appAtomRegistry.subscribe(terminalSessionAtom, () => {
+      timer ??= setTimeout(update, 300);
+    });
+    return () => {
+      unsubscribe();
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [environmentId, threadId, terminalId, terminalSessionAtom, setHerdrLabel]);
   // The surface reports a resent grid like any other, so the next report is the retry.
   const resizeRetryGenerationRef = useRef<string | null>(null);
   const resizeTerminal = useEffectEvent(async (cols: number, rows: number) => {
@@ -1966,9 +2018,17 @@ export default function ThreadTerminalDrawer({
       data-terminal-owner={isPanel ? "right-panel" : "drawer"}
       className={cn(
         "relative flex min-w-0 flex-col overflow-hidden bg-background",
-        isPanel ? "h-full flex-1" : "z-45 shrink-0 border-t border-border/80",
+        isPanel
+          ? cn("h-full flex-1", HERDR_LAYOUT && "pt-2 pl-3")
+          : "z-45 shrink-0 border-t border-border/80",
       )}
-      style={isPanel ? undefined : { height: `var(${DRAG_HEIGHT_PROPERTY}, ${drawerHeight}px)` }}
+      style={
+        isPanel
+          ? HERDR_LAYOUT
+            ? { backgroundColor: HERDR_TERMINAL_BACKGROUND }
+            : undefined
+          : { height: `var(${DRAG_HEIGHT_PROPERTY}, ${drawerHeight}px)` }
+      }
     >
       {resizeHandle}
 

@@ -298,6 +298,8 @@ interface RightPanelStoreState {
     serverIds: readonly string[],
     snapshotId: string | symbol,
   ) => void;
+  /** Adds tabs for terminals the panel doesn't show, leaving the shown tab as it is. */
+  adoptTerminals: (ref: ScopedThreadRef, terminalIds: readonly string[]) => void;
   show: (ref: ScopedThreadRef) => void;
   close: (ref: ScopedThreadRef) => void;
   setMaximized: (ref: ScopedThreadRef, maximized: boolean) => void;
@@ -1579,6 +1581,28 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             };
           }),
         ),
+      adoptTerminals: (ref, terminalIds) => {
+        const state = get();
+        const threadKey = scopedThreadKey(ref);
+        const current = state.byThreadKey[threadKey] ?? EMPTY_THREAD_STATE;
+        const shown = new Set(
+          current.surfaces.flatMap((surface) =>
+            surface.kind === "terminal" ? surface.terminalIds : [],
+          ),
+        );
+        const added = terminalIds.filter((terminalId) => !shown.has(terminalId));
+        if (added.length === 0) return;
+        set(
+          automaticUpdate(state, threadKey, (thread) => ({
+            ...added.reduce(
+              (next, terminalId) => upsertSurface(next, terminalSurface(terminalId), false),
+              thread,
+            ),
+            // upsertSurface opens the panel; a tab added in the background keeps you where you are.
+            isOpen: thread.isOpen,
+          })),
+        );
+      },
       reconcileTerminalSurfaces: (ref, serverIds, snapshotId) => {
         const state = get();
         const threadKey = scopedThreadKey(ref);
