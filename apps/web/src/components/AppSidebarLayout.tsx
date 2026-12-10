@@ -65,6 +65,7 @@ import {
 } from "./ui/sidebar";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
+import { isHomeShortcut } from "../shortcuts/homeShortcut";
 import { resolveThreadRouteRef } from "../threadRoutes";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
@@ -167,6 +168,12 @@ function registerNavigationHistoryCommands(router: AnyRouter): () => void {
     {
       capture: true,
       when: (event) => !isKeybindingCaptureTarget(event),
+      onKeyDown: (event) => {
+        if (!isHomeShortcut(event)) return false;
+        event.preventDefault();
+        event.stopPropagation();
+        void router.navigate({ to: "/home" });
+      },
       context: () => ({
         ...readRoutePanelsOpen(router),
         usagePageOpen: readUsagePageOpen(router),

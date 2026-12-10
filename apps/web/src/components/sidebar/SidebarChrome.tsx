@@ -1,4 +1,11 @@
-import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ChartNoAxesColumnIcon,
+  HomeIcon,
+  PlusIcon,
+  SettingsIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
@@ -14,6 +21,7 @@ import {
   type HistoryDirection,
 } from "../../navigationHistory";
 import { primaryServerKeybindingsAtom } from "../../state/server";
+import { HOME_SHORTCUT_LABEL } from "../../shortcuts/homeShortcut";
 import { cn } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import { T3Wordmark } from "../T3Wordmark";
@@ -47,9 +55,13 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
+  onNewThread,
 }: {
   isElectron: boolean;
+  onNewThread: () => void;
 }) {
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const navigate = useNavigate();
   const stageLabel = useEnvironmentStageLabel();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
   const gt = useGT();
@@ -86,6 +98,22 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
               <HistoryNavigationButton direction="forward" onBackdrop={backdropVariant !== null} />
             </div>
           ) : null}
+          <div className="hidden items-center md:flex">
+            <HeaderIconButton
+              icon={<HomeIcon className="size-3.5" />}
+              label={gt`Home`}
+              shortcutLabel={HOME_SHORTCUT_LABEL}
+              onBackdrop={backdropVariant !== null}
+              onClick={() => void navigate({ to: "/home" })}
+            />
+            <HeaderIconButton
+              icon={<PlusIcon className="size-3.5" />}
+              label={gt`New thread`}
+              shortcutLabel={shortcutLabelForCommand(keybindings, "chat.newLocal")}
+              onBackdrop={backdropVariant !== null}
+              onClick={onNewThread}
+            />
+          </div>
         </div>
         {pillLabel ? (
           <div className="ml-1 flex h-7 items-center">
@@ -123,6 +151,46 @@ export function SidebarBrandWidthProbe({
         {isElectron ? <div className="w-[calc(2*var(--workspace-titlebar-control-size))]" /> : null}
       </div>
     </div>
+  );
+}
+
+function HeaderIconButton({
+  icon,
+  label,
+  shortcutLabel,
+  onBackdrop,
+  onClick,
+}: {
+  icon: ReactNode;
+  label: string;
+  shortcutLabel: string | null | undefined;
+  onBackdrop: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Button
+          aria-label={label}
+          className={cn(
+            "[-webkit-app-region:no-drag]",
+            onBackdrop && "relative top-auto translate-y-0",
+          )}
+          onClick={onClick}
+          size="icon-sm"
+          variant={onBackdrop ? "media-navigation" : "ghost"}
+        />
+      }
+      label={
+        <>
+          {label}
+          {shortcutLabel ? ` (${shortcutLabel})` : ""}
+        </>
+      }
+      side="bottom"
+    >
+      {icon}
+    </SharedTooltipTrigger>
   );
 }
 
@@ -198,6 +266,9 @@ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
       >
         {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
         {"Code"}
+      </span>
+      <span className="shrink-0 self-center rounded-sm bg-success/15 px-1 text-3xs font-semibold uppercase leading-4 text-success">
+        {"fork"}
       </span>
     </span>
   );
