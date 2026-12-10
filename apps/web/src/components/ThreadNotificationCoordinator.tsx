@@ -236,18 +236,35 @@ export function startThreadNotifications(
       openToasts.set(toastKey, [...(openToasts.get(toastKey) ?? []), toastId]);
       return;
     }
+    // Fork: the system notification shows even while this window has focus, except for the
+    // thread on screen, as in Herdr (my-toast). Turn off in-app notifications to get only these.
+    const showingThread =
+      document.visibilityState === "visible" &&
+      document.hasFocus() &&
+      active.environmentId === environmentId &&
+      active.threadId === thread.id &&
+      !isThreadPoppedOut(threadRef);
     if (
       !hasDesktopNotifications(mode) ||
-      (document.visibilityState === "visible" && document.hasFocus()) ||
+      showingThread ||
       typeof Notification === "undefined" ||
       Notification.permission !== "granted"
     )
       return;
     const windows = isWindowsPlatform(navigator.platform);
     const tag = threadNotificationTag(environmentId, thread.id);
+    const titleState =
+      kind === "completion"
+        ? m(msg({ context: "a notification title's state, before the thread title" })`Done`)
+        : m(
+            msg({
+              context: "a notification title's state, before the thread title",
+            })`Needs you`,
+          );
     try {
-      const notification = new Notification(title, {
-        body: thread.title,
+      // "Needs you · Fix the login bug", with what it needs ("Approval needed") under it.
+      const notification = new Notification(`${titleState} · ${thread.title}`, {
+        body: kind === "completion" ? "" : title,
         // Windows closes a toast that reuses a tag as soon as it shows, so its click never fires;
         // trackNotification closes the thread's previous one instead.
         tag: windows ? `${tag}-${(notificationSequence += 1)}` : tag,
