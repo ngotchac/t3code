@@ -57,7 +57,7 @@ import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { readTextFromClipboard, writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { cn } from "~/lib/utils";
 import { HERDR_LAYOUT, HERDR_TERMINAL_BACKGROUND } from "./herdr/HerdrTabs";
-import { herdrTerminalLabel, herdrTitleKey, useHerdrTerminalLabels } from "./herdr/terminalLabel";
+import { useHerdrLabelPublisher } from "./herdr/useHerdrLabel";
 import { type TerminalContextSelection } from "~/lib/terminalContext";
 import {
   GhosttyTerminalSurface,
@@ -114,6 +114,10 @@ import {
   resolveTerminalFontSizePreference,
   TYPOGRAPHY_ADVANCED_STORAGE_KEY,
 } from "../appearanceFonts";
+
+// The shown tab's label comes from its own attach stream.
+const herdrSessionChunks = (session: TerminalSessionState) =>
+  HERDR_LAYOUT ? session.output.chunks : null;
 
 const MIN_DRAWER_HEIGHT = 180;
 const MAX_DRAWER_HEIGHT_RATIO = 0.75;
@@ -694,29 +698,13 @@ function TerminalSessionViewport({
     (listener: (session: TerminalSessionState) => void) =>
       appAtomRegistry.subscribe(terminalSessionAtom, listener),
   );
-  const setHerdrLabel = useHerdrTerminalLabels((state) => state.set);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the tab's Herdr label, read from this terminal's output stream
-  useEffect(() => {
-    if (!HERDR_LAYOUT) return;
-    const key = herdrTitleKey(environmentId, threadId, terminalId);
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const update = () => {
-      timer = null;
-      setHerdrLabel(
-        key,
-        herdrTerminalLabel(appAtomRegistry.get(terminalSessionAtom).output.chunks),
-      );
-    };
-    update();
-    // At most a few times a second: busy output would otherwise rescan on every chunk.
-    const unsubscribe = appAtomRegistry.subscribe(terminalSessionAtom, () => {
-      timer ??= setTimeout(update, 300);
-    });
-    return () => {
-      unsubscribe();
-      if (timer !== null) clearTimeout(timer);
-    };
-  }, [environmentId, threadId, terminalId, terminalSessionAtom, setHerdrLabel]);
+  useHerdrLabelPublisher(
+    environmentId,
+    threadId,
+    terminalId,
+    terminalSessionAtom,
+    herdrSessionChunks,
+  );
   // The surface reports a resent grid like any other, so the next report is the retry.
   const resizeRetryGenerationRef = useRef<string | null>(null);
   const resizeTerminal = useEffectEvent(async (cols: number, rows: number) => {

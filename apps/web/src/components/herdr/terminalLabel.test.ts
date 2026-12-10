@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { herdrTerminalLabel } from "./terminalLabel";
+import { herdrSavedLabels, herdrTerminalLabel, herdrTitleKey } from "./terminalLabel";
 
 const title = (value: string) => `\x1b]2;${value}\x07`;
 const agent = (state: string) => `\x1b]7501;state=${state}:app=claude-code\x1b\\`;
@@ -24,5 +24,20 @@ describe("herdrTerminalLabel", () => {
   it("forgets an agent once the shell prompt is back", () => {
     expect(label(agent("idle") + title("✳ Old task"), title("me@box:~"))).toBe("Shell");
     expect(label(agent("idle"), title("me@box:~"), title("make test"))).toBe("make");
+  });
+});
+
+describe("herdrSavedLabels", () => {
+  it("keeps one thread's labels by terminal id", () => {
+    const byKey = {
+      [herdrTitleKey("env", "thread:a", "term-1")]: "Shell",
+      [herdrTitleKey("env", "thread:a", "term-2")]: "Neovim",
+      [herdrTitleKey("env", "thread:ab", "term-1")]: "Pager",
+      [herdrTitleKey("other", "thread:a", "term-1")]: "Pager",
+    };
+    expect(herdrSavedLabels(byKey, "env", "thread:a")).toEqual([
+      ["term-1", "Shell"],
+      ["term-2", "Neovim"],
+    ]);
   });
 });

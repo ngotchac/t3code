@@ -26,6 +26,7 @@ import { useEnvironmentScope } from "../state/session";
 import { useKnownTerminalSessions, useTerminalDrawerSessions } from "../state/terminalSessions";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { HERDR_LAYOUT, herdrTerminalEnv } from "./herdr/HerdrTabs";
+import { HerdrLabelWatcher } from "./herdr/useHerdrLabel";
 import { closingTerminalIds } from "./terminal/closingTerminals";
 import { useThreadTerminalActions } from "./terminal/useThreadTerminalActions";
 import { resolveTerminalWorktreePath } from "./ChatView.logic";
@@ -399,11 +400,17 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
 /**
  * Panel terminals behind another tab have no viewport to see their session end,
  * so this drops the ones the server stops listing, as the drawer's reconcile does.
- * In the Herdr layout it also adds a tab for each running terminal another client opened
- * (the phone, another window): with no drawer, the tabs are the only place to see them.
+ * Herdr layout: also adds a tab for each running terminal another client opened, and
+ * keeps the labels of the tabs not on screen current.
  */
 export function RightPanelTerminalReconciler({ threadRef }: { threadRef: ScopedThreadRef }) {
   const metadata = useTerminalDrawerSessions(threadRef.environmentId, threadRef.threadId);
+  // The tab on screen publishes its own label from its viewport.
+  const shownTerminalId = useRightPanelStore((store) => {
+    const state = selectThreadRightPanelState(store.byThreadKey, threadRef);
+    const surface = state.surfaces.find((entry) => entry.id === state.activeSurfaceId);
+    return state.isOpen && surface?.kind === "terminal" ? surface.activeTerminalId : null;
+  });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- feeds the server's terminal list into the right panel store, which drops panel terminals it no longer lists
   useEffect(() => {
@@ -424,5 +431,19 @@ export function RightPanelTerminalReconciler({ threadRef }: { threadRef: ScopedT
     );
   }, [metadata, threadRef]);
 
-  return null;
+  if (!HERDR_LAYOUT || !metadata) return null;
+  return metadata.sessions
+    .filter(
+      (session) =>
+        session.state.summary?.status === "running" &&
+        session.target.terminalId !== shownTerminalId,
+    )
+    .map((session) => (
+      <HerdrLabelWatcher
+        key={session.target.terminalId}
+        environmentId={threadRef.environmentId}
+        threadId={threadRef.threadId}
+        terminalId={session.target.terminalId}
+      />
+    ));
 }

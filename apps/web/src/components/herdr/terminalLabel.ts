@@ -114,3 +114,17 @@ export const useHerdrTerminalLabels = create<{
 
 export const herdrTitleKey = (environmentId: string, threadId: string, terminalId: string) =>
   JSON.stringify([environmentId, threadId, terminalId]);
+
+/** A thread's saved labels by terminal id, also for tabs the server doesn't run yet. */
+export function herdrSavedLabels(
+  byKey: Readonly<Record<string, string>>,
+  environmentId: string,
+  threadId: string,
+): Array<readonly [string, string]> {
+  const prefix = herdrTitleKey(environmentId, threadId, "").slice(0, -3);
+  return Object.entries(byKey).flatMap(([key, label]) => {
+    if (!key.startsWith(prefix)) return [];
+    const terminalId: unknown = JSON.parse(key)[2];
+    return typeof terminalId === "string" ? [[terminalId, label] as const] : [];
+  });
+}

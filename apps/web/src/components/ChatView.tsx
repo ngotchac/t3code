@@ -449,7 +449,7 @@ import { RightPanelTerminalReconciler } from "./PersistentThreadTerminals";
 import { ChatRightPanel } from "./chat/ChatRightPanel";
 import { type RightPanelTabsHandle, surfaceTitle } from "./RightPanelTabs";
 import { cycledTab, HERDR_LAYOUT, HerdrTabBar, useHerdrTabKeys } from "./herdr/HerdrTabs";
-import { herdrTitleKey, useHerdrTerminalLabels } from "./herdr/terminalLabel";
+import { herdrSavedLabels, herdrTitleKey, useHerdrTerminalLabels } from "./herdr/terminalLabel";
 import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
 import { branchMismatchBannerItem, extensionStatusBannerItem } from "./chat/ThreadActivityBanners";
 import { ThreadNow, ThreadSyncStatus } from "./chat/ThreadNow";
@@ -1244,7 +1244,12 @@ export default function ChatView(props: ChatViewProps) {
   );
   const herdrLabels = useHerdrTerminalLabels((state) => state.byKey);
   const activeTerminalLabelsById = (() => {
-    const labels = new Map<string, string>();
+    const labels = new Map<string, string>(
+      // Tabs the server doesn't run yet (after its restart) keep their saved label.
+      HERDR_LAYOUT && activeThread && activeThreadId !== null
+        ? herdrSavedLabels(herdrLabels, activeThread.environmentId, activeThreadId)
+        : [],
+    );
     for (const session of activeThreadKnownSessions) {
       labels.set(
         session.target.terminalId,
