@@ -67,6 +67,7 @@ import { type GhosttyColor, type GhosttyTheme } from "~/terminal/ghostty/core";
 import { useOpenInPreferredEditor } from "../editorPreferences";
 import { isTerminalUrl, resolveTerminalLinkTarget } from "../terminal-links";
 import {
+  isCommandPaletteToggleShortcut,
   isDiffToggleShortcut,
   isTerminalClearShortcut,
   isTerminalNewShortcut,
@@ -1188,6 +1189,8 @@ function TerminalSessionViewport({
           isTerminalNewShortcut(event, currentKeybindings, options) ||
           isTerminalCycleShortcut(event, currentKeybindings, options) ||
           isDiffToggleShortcut(event, currentKeybindings, options) ||
+          // Only when a keybinding allows it in a terminal (not the default).
+          isCommandPaletteToggleShortcut(event, currentKeybindings, options) ||
           // Match Sidebar's context, or a key it will reject skips the shell.
           isThreadNavigationShortcut(event, currentKeybindings, options)
         ) {
