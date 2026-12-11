@@ -173,23 +173,23 @@ export function cycledTab(
   return surfaces.find((surface) => surface.id === next) ?? null;
 }
 
-const isArrow = (code: string) => code === "ArrowLeft" || code === "ArrowRight";
+type HerdrKeyEvent = Pick<KeyboardEvent, "altKey" | "code" | "ctrlKey" | "metaKey" | "shiftKey">;
 
-/** A text field keeps Ctrl+Shift+Left/Right to select words; a terminal's input textarea doesn't count. */
-function isTextField(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  if (target.closest("[data-terminal-owner]")) return false;
+/** Ctrl+Shift+T, which T3 also binds to Reopen Closed Tab. That handler skips it under Herdr. */
+export function isHerdrNewTabKey(event: HerdrKeyEvent): boolean {
   return (
-    target.isContentEditable ||
-    target instanceof HTMLInputElement ||
-    target instanceof HTMLTextAreaElement
+    event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && event.code === "KeyT"
   );
+}
+
+function herdrCycleDirection(event: HerdrKeyEvent): 1 | -1 | null {
+  if (!event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return null;
+  return event.code === "PageDown" ? 1 : event.code === "PageUp" ? -1 : null;
 }
 
 /**
  * Herdr's tab keys, in the capture phase so they work from inside a terminal too:
- * Ctrl+Shift+T opens a terminal tab, Ctrl+Shift+Left/Right move between tabs
- * (except in a text field, where they select words).
+ * Ctrl+Shift+T opens a terminal tab, Ctrl+PageUp/PageDown move between tabs.
  */
 export function useHerdrTabKeys(props: {
   readonly enabled: boolean;
@@ -197,10 +197,10 @@ export function useHerdrTabKeys(props: {
   readonly onCycle: (direction: 1 | -1) => void;
 }) {
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return;
-    if (event.code === "KeyT" && !event.repeat) props.onNewTerminal();
-    else if (isArrow(event.code) && !isTextField(event.target))
-      props.onCycle(event.code === "ArrowRight" ? 1 : -1);
+    const direction = herdrCycleDirection(event);
+    if (isHerdrNewTabKey(event)) {
+      if (!event.repeat) props.onNewTerminal();
+    } else if (direction !== null) props.onCycle(direction);
     else return;
     event.preventDefault();
     event.stopPropagation();

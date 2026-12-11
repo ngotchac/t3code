@@ -60,6 +60,7 @@ import { toastManager } from "./ui/toast";
 import { readIssueListPreferences } from "./issue/issueListPreferences";
 import { readPullRequestListPreferences } from "./pullRequest/pullRequestListPreferences";
 import { readWorkflowEnvironmentIds } from "./workflows/useWorkflowEnvironmentIds";
+import { HERDR_LAYOUT, isHerdrNewTabKey } from "./herdr/HerdrTabs";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -375,6 +376,7 @@ export function ReopenClosedViewShortcut() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
+        (HERDR_LAYOUT && isHerdrNewTabKey(event)) ||
         isCommandPaletteOpen() ||
         useClosedViewStore.getState().entries.length === 0 ||
         (event.target instanceof HTMLElement && event.target.closest("[data-keybinding-capture]"))
