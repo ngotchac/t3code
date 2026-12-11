@@ -867,7 +867,12 @@ export class GhosttyTerminalCore {
     return mouseReport(encoded);
   }
 
-  setSelection(anchor: GhosttyPointInput, end: GhosttyPointInput): void {
+  /** A `rectangle` selection takes the same columns on every row (block selection). */
+  setSelection(
+    anchor: GhosttyPointInput,
+    end: GhosttyPointInput,
+    { rectangle = false }: { rectangle?: boolean } = {},
+  ): void {
     this.ensureActive();
     const selectionLayout = this.runtime.layout("GhosttySelection");
     const gridRefSize = this.runtime.layout("GhosttyGridRef").size;
@@ -885,6 +890,9 @@ export class GhosttyTerminalCore {
       this.runtime
         .bytes(selection + endField.offset, endField.size)
         .set(this.runtime.bytes(endRef, endField.size));
+      this.runtime.bytes(selection + selectionLayout.fields.rectangle!.offset, 1)[0] = rectangle
+        ? 1
+        : 0;
       this.runtime.call("ghostty_terminal_set", this.terminal, TERMINAL_OPT.selection, selection);
     } finally {
       this.runtime.free(start, gridRefSize);

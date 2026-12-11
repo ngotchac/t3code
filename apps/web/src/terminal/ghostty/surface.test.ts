@@ -11,6 +11,7 @@ import {
   advanceTerminalSelectionClickSequence,
   applyTerminalCopyEvent,
   isTerminalCopyShortcut,
+  isTerminalRectangleSelection,
   resolveTerminalMouseData,
   terminalLinkAtPositionWithRange,
   terminalWheelDeltaRows,
@@ -602,6 +603,27 @@ describe("terminalLinkAtPositionWithRange", () => {
         end: { x: 12, y: 1 },
       },
     });
+  });
+});
+
+describe("isTerminalRectangleSelection", () => {
+  const event = (keys: { altKey?: boolean; ctrlKey?: boolean; metaKey?: boolean }) => ({
+    altKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    ...keys,
+  });
+
+  it("uses Ctrl+Alt on Linux and Option on macOS", () => {
+    expect(isTerminalRectangleSelection(event({ ctrlKey: true, altKey: true }), "Linux")).toBe(
+      true,
+    );
+    expect(isTerminalRectangleSelection(event({ altKey: true }), "Linux")).toBe(false);
+    expect(isTerminalRectangleSelection(event({ ctrlKey: true }), "Linux")).toBe(false);
+    expect(isTerminalRectangleSelection(event({ altKey: true }), "MacIntel")).toBe(true);
+    expect(isTerminalRectangleSelection(event({ ctrlKey: true, altKey: true }), "MacIntel")).toBe(
+      false,
+    );
   });
 });
 

@@ -229,6 +229,21 @@ describe("GhosttyTerminalCore snapshots", () => {
     });
   });
 
+  it("copies a rectangle selection as the same columns of each row", async () => {
+    const core = await createCore();
+    core.write("abcdef\r\nghijkl\r\nmnopqr");
+    core.setSelection({ x: 1, y: 0 }, { x: 3, y: 2 });
+    expect(core.selectionText()).toBe("bcdef\nghijkl\nmnop");
+    core.setSelection({ x: 1, y: 0 }, { x: 3, y: 2 }, { rectangle: true });
+    expect(core.selectionText()).toBe("bcd\nhij\nnop");
+    expect(
+      core
+        .snapshot()
+        .rowData[1]!.cells.slice(0, 6)
+        .map((cell) => cell.selected),
+    ).toEqual([false, true, true, true, false, false]);
+  });
+
   it("reads SGR 58 underline colors from RGB and palette indexes", async () => {
     const core = await createCore();
     core.write("\x1b[4;58;2;1;2;3mA\x1b[58;5;196mB\x1b[59mC\x1b[24;58;2;9;9;9mD\x1b[0m");

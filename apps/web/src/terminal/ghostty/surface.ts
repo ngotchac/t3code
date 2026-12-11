@@ -410,6 +410,15 @@ function isTerminalAltGraphText(event: Pick<KeyboardEvent, "getModifierState" | 
   return event.getModifierState("AltGraph") && [...event.key].length === 1;
 }
 
+// Ghostty's block selection: Ctrl+Alt+drag, or Option+drag on macOS.
+export function isTerminalRectangleSelection(
+  event: Pick<MouseEvent, "altKey" | "ctrlKey" | "metaKey">,
+  platform = navigator.platform,
+): boolean {
+  if (!event.altKey || event.metaKey) return false;
+  return isMacPlatform(platform) ? !event.ctrlKey : event.ctrlKey;
+}
+
 function shouldReportTerminalMouse(
   tracking: boolean,
   event: Pick<MouseEvent, "ctrlKey" | "metaKey" | "shiftKey">,
@@ -613,6 +622,7 @@ export class GhosttyTerminalSurface {
   private selectionEnd: { x: number; y: number } | null = null;
   private selectionAnchorScreen: { x: number; y: number } | null = null;
   private selectionMode: "cell" | "word" | "line" = "cell";
+  private selectionRectangle = false;
   private selectionBase: {
     start: { x: number; y: number };
     end: { x: number; y: number };
@@ -1070,6 +1080,7 @@ export class GhosttyTerminalSurface {
     this.selectionAnchorScreen = range?.start ?? null;
     this.selectionEnd = range ? this.core.screenPointToViewport(range.end.x, range.end.y) : null;
     this.selectionMode = "cell";
+    this.selectionRectangle = false;
     this.selectionBase = null;
     this.setSelectionAutoscroll(0);
     this.options.onSelectionChange();
@@ -1094,6 +1105,7 @@ export class GhosttyTerminalSurface {
     this.selectionEnd = null;
     this.selectionAnchorScreen = null;
     this.selectionMode = "cell";
+    this.selectionRectangle = false;
     this.selectionBase = null;
     this.setSelectionAutoscroll(0);
     this.options.onSelectionChange();
@@ -1460,8 +1472,9 @@ export class GhosttyTerminalSurface {
     }
     if (!isTerminalPrimaryPress(event)) return;
     const clickCount = this.recordSelectionClick(event);
+    const rectangle = clickCount === 1 && isTerminalRectangleSelection(event);
     const link = this.linkAt(event.clientX, event.clientY, true);
-    if (link && !event.shiftKey && clickCount === 1) {
+    if (link && !event.shiftKey && !rectangle && clickCount === 1) {
       event.preventDefault();
       event.stopPropagation();
       this.linkActivationPointerId = event.pointerId;
@@ -1476,7 +1489,7 @@ export class GhosttyTerminalSurface {
       return;
     }
     this.clearHoveredLink();
-    this.beginSelection(event, clickCount);
+    this.beginSelection(event, clickCount, rectangle);
     this.canvas.setPointerCapture(event.pointerId);
   };
 
@@ -1490,9 +1503,14 @@ export class GhosttyTerminalSurface {
     return this.selectionClickSequence.count;
   }
 
-  private beginSelection(event: { clientX: number; clientY: number }, clickCount: number): void {
+  private beginSelection(
+    event: { clientX: number; clientY: number },
+    clickCount: number,
+    rectangle = false,
+  ): void {
     const cell = this.cellAt(event.clientX, event.clientY);
     this.selectionMoved = false;
+    this.selectionRectangle = rectangle;
     this.selectionMode = clickCount >= 3 ? "line" : clickCount === 2 ? "word" : "cell";
     const range =
       this.selectionMode === "line"
@@ -1624,7 +1642,11 @@ export class GhosttyTerminalSurface {
     const anchor = base === null ? anchorScreen : beforeBase ? base.end : base.start;
     const end = range === null ? cellScreen : beforeBase ? range.screen.start : range.screen.end;
     this.selectionAnchorScreen = anchor;
-    this.core.setSelection({ ...anchor, tag: 2 }, { ...end, tag: 2 });
+    this.core.setSelection(
+      { ...anchor, tag: 2 },
+      { ...end, tag: 2 },
+      { rectangle: this.selectionRectangle },
+    );
     this.options.onSelectionChange();
     this.forceFullRender = true;
     this.requestRender();
